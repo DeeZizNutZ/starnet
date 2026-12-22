@@ -10,7 +10,7 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
 
-  const DEFAULT_PROVIDER_ID = 'openrouter';
+  const DEFAULT_PROVIDER_ID = 'bifrost';
 
   // Wire-hint fields on openai-compatible profiles (all sourced from the provider's official API docs,
   // verified 2026-07; the adapter also self-heals by dropping any optional param a provider 400s on):
@@ -23,6 +23,19 @@
   //   connectTimeoutMs — provider-specific response-header ceiling for endpoints whose cold start can
   //     legitimately exceed the hosted-provider default (local model loading in Ollama).
   const PROFILES = [
+    ...[
+      ['bifrost', 'Bifrost', 'http://127.0.0.1:8084/v1', 'primary model gateway', false, 1],
+      ['freerouter', 'FreeRouter', 'http://127.0.0.1:8420/v1', 'direct FreeRouter endpoint', false, 21],
+      ['freellmapi', 'FreeLLMAPI', 'http://127.0.0.1:3001/v1', 'direct FreeLLMAPI endpoint', true, 22]
+    ].map(([id, name, baseUrl, blurb, keyRequired, order]) => ({
+      id, aliases: [], name, label: name.toUpperCase(), endpoint: baseUrl,
+      blurb, live: true, adapter: 'openai-compatible', apiMode: 'chat_completions',
+      authType: keyRequired ? 'api_key' : 'api_key_optional', keyRequired,
+      keyEnv: [id.toUpperCase() + '_API_KEY'], modelsRequireAuth: true,
+      baseUrl, baseUrlEnv: [id.toUpperCase() + '_BASE_URL'], modelsPath: '/models',
+      defaultReasoningEffort: 'medium', unmetered: false, credentialPool: true,
+      supportsTools: null, supportsReasoning: null, order
+    })),
     {
       id: 'openrouter',
       aliases: ['or'],

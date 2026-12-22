@@ -57,6 +57,7 @@ const Marketplace = (() => {
   let buildAccent = '#ffaa33', buildModel = 'balanced';   // the custom-class builder's picked accent + tier
   let buildKit = [], buildSkills = [], buildEffort = null;   // the custom-class builder's picked loadout (Class Loadouts S3)
   let buildDraft = null;            // Slice 4: a station-drafted prospect pre-filling the builder (name/tagline/purpose/manual/emoji)
+  let externalSpecialists = [];
   let acceptingProspectId = null;   // Slice 4: the prospect id being reviewed → removed from staging on a successful CREATE
   // ---- IMPORT AGENT (Hermes / OpenClaw migration) — the view='harnessImport' flow's working state ----
   // importStep: 'detect' (list found installs / PICK FOLDER) → 'preview' (the dossier-style scan card).
@@ -329,6 +330,13 @@ const Marketplace = (() => {
     pendingCardAnim = true;   // the first paint gets the staggered card entrance
     renderBar();
     renderStage();
+    externalSpecialists = [];
+    if (ctx && ctx.onPick && typeof SpecialistStore !== 'undefined' && SpecialistStore.list) {
+      SpecialistStore.list({ state: 'available', refresh: true }).then(rows => {
+        externalSpecialists = Array.isArray(rows) ? rows : [];
+        if (root) renderStage();
+      }).catch(() => { externalSpecialists = []; });
+    }
     const panel = root.querySelector('.mkt'); if (panel) panel.focus();
     maybeConsumeRecipeMint();   // R5: if opened to bottle a run, drop straight into the editor pre-filled from it
     maybeConsumeLaunchSeed();   // lane D: if opened by the routine nudge, drop straight into the launch/SCHEDULE IT form
@@ -738,6 +746,20 @@ const Marketplace = (() => {
     if (!allBuiltins.length) html += '<div class="mkt-empty">⚠ the class catalog failed to load (shared/specialties.js unreachable) — the built-in roster is unavailable. Restart the app; if it persists, this build is mis-wired.</div>';
     else html += builtins.length ? '<div class="mkt-grid mkt-rows">' + builtins.map(cardHTML).join('') + '</div>'
       : '<div class="mkt-empty">no classes match your ' + (query ? 'search' : 'filter') + '.</div>';
+
+    if (ctx && ctx.onPick && externalSpecialists.length) {
+      const visibleExternal = externalSpecialists.filter(x => matchq({ name: x.name, blurb: x.description, tagline: x.domain }));
+      html += sectH('▮ EXTERNAL SPECIALISTS');
+      html += visibleExternal.length
+        ? '<div class="mkt-grid mkt-rows mkt-external-specialists">' + visibleExternal.map((s, i) =>
+          '<button class="mkt-card mkt-external-card" type="button" data-specialist-id="' + esc(s.id) + '" style="--ci:' + i + '">' +
+            '<div class="mkt-card-id"><div class="mkt-name">' + esc(s.name) + ' <span class="mkt-badge">EXTERNAL</span></div>' +
+            '<div class="mkt-tag">' + esc(s.description || s.domain || 'specialist definition') + '</div></div>' +
+            '<div class="mkt-card-side"><span class="mkt-chip lane">' + esc(String(s.domain || 'specialist').toUpperCase()) + '</span>' +
+            '<span class="mkt-card-code">HIRE</span></div></button>'
+        ).join('') + '</div>'
+        : '<div class="mkt-empty">no imported specialists match your search.</div>';
+    }
 
     html += archiveSectionHTML(filtering);
 
@@ -2124,6 +2146,20 @@ const Marketplace = (() => {
   }
   function wireRoster(stage) {
     stage.querySelectorAll('.mkt-card').forEach(b => b.addEventListener('click', () => focusFromCard(b.dataset.id)));
+    stage.querySelectorAll('.mkt-external-card[data-specialist-id]').forEach(b => b.addEventListener('click', async () => {
+      const id = b.dataset.specialistId;
+      if (!id || typeof SpecialistStore === 'undefined' || !SpecialistStore.recruit) return;
+      b.disabled = true;
+      try {
+        await SpecialistStore.recruit(id);
+        if (typeof StationUI !== 'undefined' && StationUI.notify) StationUI.notify('Specialist hired and added to the crew.', 'good');
+        externalSpecialists = externalSpecialists.filter(s => s.id !== id);
+        renderStage();
+      } catch (e) {
+        b.disabled = false;
+        if (typeof StationUI !== 'undefined' && StationUI.notify) StationUI.notify('Could not hire specialist: ' + ((e && e.message) || e), 'warn');
+      }
+    }));
     stage.querySelectorAll('.mkt-rec[data-id]').forEach(b => b.addEventListener('click', () => focusFromCard(b.dataset.id)));
     /* the shelf-card ✕ (one-memory lane): a span inside the card <button>, so its click must stop before the
        card's own open handler above sees it. Keyboard parity because role="button" promises it. The repaint is

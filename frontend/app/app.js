@@ -1266,7 +1266,9 @@ const App = (() => {
   function summonAgent(spec, opts) {
     opts = opts || {};
     if (!agent) return null;                                   // need a base context (model/provider): a woken hero
-    const id = allocAgentId(spec);
+    const requestedAgentId = opts.agentId || (spec && spec.agentId);
+    const id = requestedAgentId && /^[A-Za-z0-9_-]{1,40}$/.test(String(requestedAgentId)) && !agents.has(String(requestedAgentId)) && String(requestedAgentId) !== 'agent'
+      ? String(requestedAgentId) : allocAgentId(spec);
     // OPTIONAL per-agent model chosen in the bay (spec.modelPin = { model, provider, effort }); falls back to the
     // hero's transport. Kept on a DISTINCT key so it never collides with the specialty's own `spec.model` clearance
     // TIER hint (reasoning/balanced/fast) shown on the class card. Setting provider+effort alongside the model also

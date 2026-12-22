@@ -560,9 +560,25 @@ const { makeNativeStt } = require('./native-stt.js');                // keyless 
 const Classify = require('../frontend/app/classify.js');   // the SAME task-vs-talk classifier the browser uses
 const Pipeline = require('../frontend/app/pipeline.js');   // the ONE routing-plan compiler/resolver (router.js loads the same module) — used here for a side-effect-free dispatch peek
 const sharedSpecialties = require('../shared/specialties.js');   // Class Loadouts S1: the ONE class catalog — no hardcoded class prose here
+const { discoverCatalog } = require('./specialist-catalog.js');
+const { SpecialistOperations } = require('./specialist-operations.js');
 // the specialist classes as {id, tagline}, composed from the shared catalog so team.summon's class list +
 // the [ORCHESTRATION] teamNote never drift from the Recruitment Bay (single source of truth).
 const SPECIALIST_CLASSES = (sharedSpecialties.BUILTINS || []).map(s => ({ id: s.id, tagline: s.tagline || '' }));
+let specialistOperations = new SpecialistOperations();
+
+function specialistDefinitionRoots() {
+  const configured = String(process.env.STARNET_SPECIALIST_ROOT || '').split(path.delimiter).map(x => x.trim()).filter(Boolean);
+  const bundled = path.join(process.cwd(), 'specialists');
+  const workspaceAgency = '/workspace/agency-agents';
+  return [...configured, bundled, workspaceAgency].filter((root, i, all) => all.indexOf(root) === i && fs.existsSync(root));
+}
+
+function refreshSpecialistCatalog() {
+  const definitions = discoverCatalog({ roots: specialistDefinitionRoots() });
+  specialistOperations.registerAll(definitions);
+  return definitions;
+}
 
 // ---- Skynet→StarNet env back-compat ------------------------------------------------------------
 // The project was renamed Skynet → StarNet; its env vars moved SKYNET_* → STARNET_*. ENV() reads the
@@ -1207,6 +1223,18 @@ try { fs.mkdirSync(WORKSPACES, { recursive: true }); } catch (e) {}
 // quarantineCorrupt (first-free <file>.corrupt-<n>), loadResilient (an unreadable load is noted) and saveResilient (the
 // last-known-good replace through the update-frozen writer) are sidecar/persist's host, the composition its tests build.
 const { quarantineCorrupt, readResilient, loadResilient, saveResilient } = require('./persist/index.js').host({ fs: fs, path: path, writeDurable: writeFileDurable });
+// SPECIALIST OPERATIONS — imported definitions and hiring state live outside agent fs jails.
+const specialistStore = makeDurableJsonStore({
+  fs, path,
+  fileFor: () => path.join(WORKSPACES, 'station.specialists.json'),
+  writeDurable: writeFileDurable,
+  onRecover: (_key, file) => console.warn('[specialists] recovered ' + file + ' from .bak last-known-good.'),
+  onCorrupt: (_key, file) => quarantineCorrupt(file, 'specialists')
+});
+specialistOperations = new SpecialistOperations({
+  onChange: snapshot => specialistStore.set('station', snapshot),
+  snapshot: specialistStore.get('station') || undefined
+});
 /* AUTHORITY SEAL (GHSA-2hpj #3) — sidecar/authority-seal.js. The five files that say what this station may do without
    asking (FULL BYPASS, the roster's Full Access, hooks and their approvals, plugin approvals) carry an HMAC keyed from
    the OS credential store (connector-vault deriveKey; the raw key never leaves the vault). One changed outside StarNet
@@ -14629,6 +14657,11 @@ const ROUTES = [
   { m: 'POST', exact: '/api/channels/telegram/owner/pair', h: handleTelegramOwnerPair },
   { m: 'POST', exact: '/api/channels/telegram/owner/revoke', h: handleTelegramOwnerRevoke },
   { m: 'POST', exact: '/api/roster', h: handleRoster },
+  { m: 'GET', exact: '/api/specialists', h: handleSpecialists },
+  { m: 'POST', exact: '/api/specialists/hire', h: handleSpecialistHire },
+  { m: 'POST', exact: '/api/specialists/dispatch', h: handleSpecialistDispatch },
+  { m: 'POST', exact: '/api/specialists/supervise', h: handleSpecialistSupervise },
+  { m: 'POST', exact: '/api/specialists/retire', h: handleSpecialistRetire },
   { m: 'POST', exact: '/api/agent/model', h: handleAgentModel },   // the terminal's /model: one agent's model + provider (via the page when open)
   { m: 'POST', exact: '/api/agent/approval', h: handleAgentApproval },   // the terminal's /yolo: one agent's approval mode (via the page when open)
   { m: 'POST', exact: '/api/agent/personality', h: handleAgentPersonality },   // the terminal's /personality (via the page when open)
@@ -20582,6 +20615,46 @@ async function handleCheckpointList(req, res) {
     // degrades to the honest empty-state, never a crash.
     json(500, { error: 'could not read checkpoints: ' + ((e && e.message) || e) });
   }
+}
+
+function specialistJson(res, code, body) {
+  res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+  res.end(JSON.stringify(body));
+}
+
+// GET /api/specialists — discover external specialist definitions for the Recruitment surface.
+function handleSpecialists(req, res) {
+  try {
+    refreshSpecialistCatalog();
+    const u = new URL(req.url, 'http://127.0.0.1');
+    const items = specialistOperations.list({ state: u.searchParams.get('state') || undefined, domain: u.searchParams.get('domain') || undefined })
+      .map(({ definition, ...item }) => item);
+    specialistJson(res, 200, { specialists: items, roots: specialistDefinitionRoots() });
+  } catch (e) { specialistJson(res, 500, { error: 'specialist discovery failed: ' + ((e && e.message) || e) }); }
+}
+
+async function handleSpecialistHire(req, res) {
+  let body; try { body = JSON.parse(await readBody(req, 8192, res)) || {}; } catch (e) { return specialistJson(res, 400, { error: 'bad json' }); }
+  try { refreshSpecialistCatalog(); specialistJson(res, 200, { specialist: specialistOperations.hire(String(body.specialistId || ''), { agentId: body.agentId, manager: body.manager }) }); }
+  catch (e) { specialistJson(res, 400, { error: (e && e.message) || String(e) }); }
+}
+
+async function handleSpecialistDispatch(req, res) {
+  let body; try { body = JSON.parse(await readBody(req, 16384, res)) || {}; } catch (e) { return specialistJson(res, 400, { error: 'bad json' }); }
+  try { specialistJson(res, 200, { assignment: specialistOperations.dispatch(String(body.specialistId || ''), body) }); }
+  catch (e) { specialistJson(res, 400, { error: (e && e.message) || String(e) }); }
+}
+
+async function handleSpecialistSupervise(req, res) {
+  let body; try { body = JSON.parse(await readBody(req, 16384, res)) || {}; } catch (e) { return specialistJson(res, 400, { error: 'bad json' }); }
+  try { specialistJson(res, 200, { assignment: specialistOperations.supervise(String(body.assignmentId || ''), String(body.state || ''), body.evidence || {}) }); }
+  catch (e) { specialistJson(res, 400, { error: (e && e.message) || String(e) }); }
+}
+
+async function handleSpecialistRetire(req, res) {
+  let body; try { body = JSON.parse(await readBody(req, 8192, res)) || {}; } catch (e) { return specialistJson(res, 400, { error: 'bad json' }); }
+  try { specialistJson(res, 200, { specialist: specialistOperations.retire(String(body.specialistId || ''), String(body.reason || '')) }); }
+  catch (e) { specialistJson(res, 400, { error: (e && e.message) || String(e) }); }
 }
 
 // POST /api/roster { agents:[{ agentId, system, name, model, provider }] } — the browser pushes the live crew identities
