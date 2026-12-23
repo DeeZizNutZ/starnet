@@ -20629,7 +20629,8 @@ function handleSpecialists(req, res) {
     const u = new URL(req.url, 'http://127.0.0.1');
     const items = specialistOperations.list({ state: u.searchParams.get('state') || undefined, domain: u.searchParams.get('domain') || undefined })
       .map(({ definition, ...item }) => item);
-    specialistJson(res, 200, { specialists: items, roots: specialistDefinitionRoots() });
+    const assignments = specialistOperations.snapshot().assignments;
+    specialistJson(res, 200, { specialists: items, assignments, roots: specialistDefinitionRoots() });
   } catch (e) { specialistJson(res, 500, { error: 'specialist discovery failed: ' + ((e && e.message) || e) }); }
 }
 
