@@ -20672,7 +20672,7 @@ async function runSpecialistAssignment(assignment) {
       key, model: wire.model, provider, baseUrl, reasoningEffort: wire.reasoningEffort,
       system: String(identity.system || '') + '\n\n' + String(worker.context || ''),
       messages: [{ role: 'user', content: String(worker.prompt || '') }],
-      agentId, isTask: true, emit: chanEmit, signal: ac.signal, runId,
+      agentId, isTask: true, emit: chanEmit, signal: ac.signal, runId, runSource: 'specialist',
       trigger: 'directive', surface: 'autonomous', broadcast: true,
       dispatchDelivery: { state: 'pending' }, lead: false
     });
