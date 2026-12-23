@@ -24,8 +24,8 @@
   //     legitimately exceed the hosted-provider default (local model loading in Ollama).
   const PROFILES = [
     ...[
-      ['bifrost', 'Bifrost', 'http://127.0.0.1:8084/v1', 'primary model gateway', false, 1],
-      ['freerouter', 'FreeRouter', 'http://127.0.0.1:8420/v1', 'direct FreeRouter endpoint', false, 21],
+      ['bifrost', 'Bifrost', 'http://127.0.0.1:8080/v1', 'primary model gateway', false, 1],
+      ['freerouter', 'FreeRouter', 'http://127.0.0.1:8421/v1', 'direct FreeRouter endpoint', false, 21],
       ['freellmapi', 'FreeLLMAPI', 'http://127.0.0.1:3001/v1', 'direct FreeLLMAPI endpoint', true, 22]
     ].map(([id, name, baseUrl, blurb, keyRequired, order]) => ({
       id, aliases: [], name, label: name.toUpperCase(), endpoint: baseUrl,
