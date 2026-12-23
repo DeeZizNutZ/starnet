@@ -17,6 +17,9 @@ module.exports = (async () => {
   A.ok(ids.indexOf('kimi') >= 0, 'kimi (OAuth) is registered');
   A.ok(ids.indexOf('ollama') >= 0, 'ollama is registered');
   A.ok(ids.indexOf('custom') >= 0, 'custom is registered');
+  ['bifrost', 'freerouter', 'freellmapi'].forEach(id => {
+    A.ok(ids.indexOf(id) >= 0, id + ' gateway is registered');
+  });
 
   A.eq(factory.normalizeProviderId('openai-codex', ''), 'codex', 'codex alias normalizes');
   A.eq(factory.normalizeProviderId('openai-compatible', ''), 'custom', 'custom alias normalizes');
@@ -54,6 +57,12 @@ module.exports = (async () => {
   A.ok(together && together.baseUrl === 'https://api.together.ai/v1', 'Together profile uses its current official base URL');
   const perplexity = profiles.find(p => p.id === 'perplexity');
   A.ok(perplexity && perplexity.baseUrl === 'https://api.perplexity.ai', 'Perplexity profile uses Sonar base URL');
+  const bifrost = profiles.find(p => p.id === 'bifrost');
+  const freerouter = profiles.find(p => p.id === 'freerouter');
+  const freellmapi = profiles.find(p => p.id === 'freellmapi');
+  A.ok(bifrost && bifrost.baseUrl === 'http://127.0.0.1:8080/v1', 'Bifrost uses its local gateway default');
+  A.ok(freerouter && freerouter.baseUrl === 'http://127.0.0.1:8421/v1', 'FreeRouter uses its local gateway default');
+  A.ok(freellmapi && freellmapi.baseUrl === 'http://127.0.0.1:3001/v1', 'FreeLLMAPI uses its local gateway default');
 
   const p = factory.selectProvider({ provider: 'ollama', fetch: async () => new Response(JSON.stringify({ data: [] }), { status: 200 }) });
   A.ok(p && typeof p.stream === 'function' && typeof p.listModels === 'function', 'factory returns an adapter for OpenAI-compatible profiles');
