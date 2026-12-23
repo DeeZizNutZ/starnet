@@ -70,8 +70,10 @@ class SpecialistOperations {
 
   dispatch(specialistId, { prompt, leadAgentId = '', metadata = {} } = {}) {
     const specialist = this.require(specialistId);
-    if (specialist.state !== 'hired' && specialist.state !== 'assigned') {
-      throw new Error('specialist must be hired before dispatch');
+    if (specialist.state !== 'hired') {
+      throw new Error(specialist.state === 'assigned'
+        ? 'specialist already has an active assignment'
+        : 'specialist must be hired before dispatch');
     }
     if (!String(prompt || '').trim()) throw new Error('dispatch prompt is required');
     const assignment = {
