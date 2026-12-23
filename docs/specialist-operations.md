@@ -8,8 +8,9 @@ StarNet treats external agent repositories as definition catalogs. A catalog sup
 
 - `register` and `registerAll` add or refresh candidates.
 - `hire` assigns a StarNet agent id and moves a candidate into the managed crew.
-- `dispatch` creates a queued assignment for StarNet's existing `team.dispatch` execution path.
-- `supervise` records queued, running, completed, failed, and cancelled states and returns completed workers to the hired pool.
+- `dispatch` creates a queued assignment, then starts one autonomous StarNet worker through the existing run host.
+- The run host writes the worker's real run id, provider, model, cost, final text, and stamped outcome back to the assignment.
+- `supervise` retains the state-management seam for explicit operator evidence; a specialist cannot receive a second assignment while one is active.
 - `retire` removes a specialist from future hiring while retaining its history.
 
 The operations store is intentionally independent of the worker engine. The next persistence or UI layer can serialize `snapshot()` and call the existing roster and dispatch APIs without coupling external repositories to StarNet runtime internals.
