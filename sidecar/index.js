@@ -20639,10 +20639,64 @@ async function handleSpecialistHire(req, res) {
   catch (e) { specialistJson(res, 400, { error: (e && e.message) || String(e) }); }
 }
 
+function specialistFinalText(result) {
+  const messages = Array.isArray(result && result.messages) ? result.messages : [];
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const message = messages[i];
+    if (message && message.role === 'assistant' && typeof message.content === 'string' && message.content.trim()) return message.content;
+  }
+  return '';
+}
+
+/* A specialist assignment is not complete when it enters the queue. Start one bounded autonomous worker,
+   then let the worker's stamped outcome settle the same durable assignment record the Recruitment Bay reads. */
+async function runSpecialistAssignment(assignment) {
+  const worker = assignment && assignment.teamDispatch && assignment.teamDispatch.workers && assignment.teamDispatch.workers[0];
+  const agentId = String((assignment && assignment.agentId) || '');
+  const runId = crypto.randomUUID();
+  let admission = null;
+  try {
+    if (!worker || !agentId) throw new Error('specialist assignment has no worker');
+    const wire = runWireFor(agentId);
+    if (!wire || !wire.ok || !wire.model || !wire.provider) throw new Error((wire && wire.error) || 'no model is configured for this specialist');
+    const provider = normalizeProvider(wire.provider);
+    const key = providerRuntimeKey(provider, '');
+    const baseUrl = providerRuntimeBaseUrl(provider, '');
+    if (!providerHasCredential(provider, key, baseUrl)) throw new Error(providerCredentialError(provider));
+    specialistOperations.supervise(assignment.id, 'running', { workerRunId: runId, provider, model: wire.model });
+    const ac = new AbortController();
+    admission = runTable.admit({ runId, agentId, startedAt: Date.now(), source: 'specialist', blocksGroup: true }, { signal: ac.signal, stop: () => ac.abort() });
+    const identity = agentRoster.get(agentId) || {};
+    const result = await runOnce({
+      key, model: wire.model, provider, baseUrl, reasoningEffort: wire.reasoningEffort,
+      system: String(identity.system || '') + '\n\n' + String(worker.context || ''),
+      messages: [{ role: 'user', content: String(worker.prompt || '') }],
+      agentId, isTask: true, emit: chanEmit, signal: ac.signal, runId,
+      trigger: 'directive', surface: 'autonomous', broadcast: true,
+      dispatchDelivery: { state: 'pending' }, lead: false
+    });
+    if (!result) throw new Error('specialist run was refused before it started');
+    const outcome = RunOutcome.resolve({ reason: result.reason, finishReason: result.finishReason, failureCode: result.failureCode });
+    specialistOperations.supervise(assignment.id, outcome.ok ? 'completed' : 'failed', {
+      workerRunId: runId, provider, model: wire.model, outcome: outcome.outcome,
+      reason: result.reason || 'error', result: specialistFinalText(result), usd: Number(result.usd) || 0
+    });
+  } catch (e) {
+    try {
+      specialistOperations.supervise(assignment.id, 'failed', { workerRunId: runId, error: String((e && e.message) || e).slice(0, 600) });
+    } catch (recordError) { failNote('specialist.assignment.recordFailure', recordError); }
+  } finally {
+    if (admission) admission.release();
+  }
+}
+
 async function handleSpecialistDispatch(req, res) {
   let body; try { body = JSON.parse(await readBody(req, 16384, res)) || {}; } catch (e) { return specialistJson(res, 400, { error: 'bad json' }); }
-  try { specialistJson(res, 200, { assignment: specialistOperations.dispatch(String(body.specialistId || ''), body) }); }
-  catch (e) { specialistJson(res, 400, { error: (e && e.message) || String(e) }); }
+  try {
+    const assignment = specialistOperations.dispatch(String(body.specialistId || ''), body);
+    runSpecialistAssignment(assignment).catch(e => failNote('specialist.assignment.run', e));
+    specialistJson(res, 202, { assignment });
+  } catch (e) { specialistJson(res, 400, { error: (e && e.message) || String(e) }); }
 }
 
 async function handleSpecialistSupervise(req, res) {
